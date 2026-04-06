@@ -1,0 +1,64 @@
+services:
+  # ─── Base de Datos ─────────────────────────────────────────
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lazos
+      POSTGRES_PASSWORD: lazos123
+      POSTGRES_DB: lazos
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lazos -d lazos"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ─── Backend FastAPI ───────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://lazos:lazos123@db:5432/lazos
+      SECRET_KEY: lazos-production-secret-change-me
+      PYTHONPATH: /app
+    ports:
+      - "8090:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ─── Seeder (one-shot) ─────────────────────────────────────
+  seed:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql://lazos:lazos123@db:5432/lazos
+      PYTHONPATH: /app
+    command: python seed.py
+    depends_on:
+      backend:
+        condition: service_started
+
+  # ─── Frontend Next.js ──────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8090
+    ports:
+      - "3005:3000"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
